@@ -98,8 +98,12 @@ func (e *LockedError) Is(target error) bool {
 	return target == ErrLocked
 }
 
-// RetryAfterMs extracts retry_after from LockedError or BadAnswerError.
+// RetryAfterMs reports the remaining freeze or rate window when known.
 func RetryAfterMs(err error) int64 {
+	var rl *rateLimitError
+	if errors.As(err, &rl) && rl != nil {
+		return rl.remaining
+	}
 	var le *LockedError
 	if errors.As(err, &le) && le != nil {
 		return le.RetryAfterMs
@@ -188,17 +192,21 @@ type ClaimGeometryArgs struct {
 
 // FinalizeFailureArgs is passed to GeometryStore.FinalizeFailureAtomic.
 type FinalizeFailureArgs struct {
-	GeoKey     string
-	FreezeKey  string
-	BindKey    string
-	BadGeoKey  string
-	RiskKey    string
-	EpochKey   string
-	ClaimToken string
-	NowMs      int64
-	BadGeoTTL  time.Duration
-	EpochTTL   time.Duration
-	RiskTTL    time.Duration
+	CountKey, LevelKey           string
+	FreezeThreshold              int
+	FreezeWindow, FreezeLevelTTL time.Duration
+	FreezeTTLs                   []time.Duration
+	GeoKey                       string
+	FreezeKey                    string
+	BindKey                      string
+	BadGeoKey                    string
+	RiskKey                      string
+	EpochKey                     string
+	ClaimToken                   string
+	NowMs                        int64
+	BadGeoTTL                    time.Duration
+	EpochTTL                     time.Duration
+	RiskTTL                      time.Duration
 }
 
 // GeometryStore extends Store with atomic IP-scoped challenge ops.
@@ -208,6 +216,18 @@ type GeometryStore interface {
 	ClaimGeometryAtomic(ctx context.Context, args ClaimGeometryArgs) (*ChallengeRecord, error)
 	FinalizeFailureAtomic(ctx context.Context, args FinalizeFailureArgs) (retryAfterMs int64, err error)
 	ReleaseGeoLock(ctx context.Context, geoKey, claimToken string) error
+}
+
+// FreezeStore supports thresholded failure accounting and token-checked reset.
+// Implementations must handle the policy fields of FinalizeFailureArgs atomically.
+type FreezeStore interface {
+	GeometryStore
+	FinalizeSuccessAtomic(ctx context.Context, geoKey, claimToken, countKey, levelKey string) error
+}
+
+func (l *Layer) freezeKeys(ipHash string) (string, string) {
+	root := l.ipRoot(ipHash)
+	return root + "mistakes", root + "freeze_level"
 }
 
 func (l *Layer) geometryStore() (GeometryStore, error) {
@@ -267,18 +287,22 @@ func (l *Layer) ClaimGeometry(ctx context.Context, challengeID, sessionHash, ipH
 	return &GeometryClaim{Record: rec, ClaimToken: token}, nil
 }
 
-// FinalizeSuccess releases the IP geo lock after a correct geometry check.
+// FinalizeSuccess clears only the configured failure window and level, and releases the IP geo lock after a correct geometry check.
 func (l *Layer) FinalizeSuccess(ctx context.Context, ipHash, claimToken string) error {
-	gs, err := l.geometryStore()
-	if err != nil {
-		return nil
+	if len(l.cfg.FreezeTTLs) > 0 {
+		count, level := l.freezeKeys(ipHash)
+		return l.store.(FreezeStore).FinalizeSuccessAtomic(ctx, l.geoKey(ipHash), claimToken, count, level)
 	}
-	return gs.ReleaseGeoLock(ctx, l.geoKey(ipHash), claimToken)
+	return l.FinalizeAbort(ctx, ipHash, claimToken)
 }
 
 // FinalizeAbort releases geo lock only (internal errors after claim).
 func (l *Layer) FinalizeAbort(ctx context.Context, ipHash, claimToken string) error {
-	return l.FinalizeSuccess(ctx, ipHash, claimToken)
+	gs, err := l.geometryStore()
+	if err != nil {
+		return err
+	}
+	return gs.ReleaseGeoLock(ctx, l.geoKey(ipHash), claimToken)
 }
 
 // FinalizeFailure applies escalating IP freeze + bind lock + epoch bump.
@@ -287,20 +311,27 @@ func (l *Layer) FinalizeFailure(ctx context.Context, sessionHash, ipHash, claimT
 	if err != nil {
 		return 0, err
 	}
+	count, level := l.freezeKeys(ipHash)
 	retry, err := gs.FinalizeFailureAtomic(ctx, FinalizeFailureArgs{
-		GeoKey:     l.geoKey(ipHash),
-		FreezeKey:  l.freezeKey(ipHash),
-		BindKey:    l.bindLockKey(sessionHash, ipHash),
-		BadGeoKey:  l.badGeoKey(ipHash),
-		RiskKey:    l.riskIPKey(ipHash),
-		EpochKey:   l.epochKey(ipHash),
-		ClaimToken: claimToken,
-		NowMs:      l.now().UnixMilli(),
-		BadGeoTTL:  l.badGeoTTL(),
-		EpochTTL:   l.epochTTL(),
-		RiskTTL:    l.cfg.RiskTTL,
+		CountKey:        count,
+		LevelKey:        level,
+		FreezeThreshold: l.cfg.FreezeThreshold,
+		FreezeWindow:    l.cfg.FreezeWindow,
+		FreezeLevelTTL:  l.cfg.FreezeLevelTTL,
+		FreezeTTLs:      l.cfg.FreezeTTLs,
+		GeoKey:          l.geoKey(ipHash),
+		FreezeKey:       l.freezeKey(ipHash),
+		BindKey:         l.bindLockKey(sessionHash, ipHash),
+		BadGeoKey:       l.badGeoKey(ipHash),
+		RiskKey:         l.riskIPKey(ipHash),
+		EpochKey:        l.epochKey(ipHash),
+		ClaimToken:      claimToken,
+		NowMs:           l.now().UnixMilli(),
+		BadGeoTTL:       l.badGeoTTL(),
+		EpochTTL:        l.epochTTL(),
+		RiskTTL:         l.cfg.RiskTTL,
 	})
-	if err == nil && retry > 0 {
+	if err == nil && (retry > 0 || len(l.cfg.FreezeTTLs) > 0) {
 		l.noteGlobalBad(ctx)
 	}
 	return retry, err

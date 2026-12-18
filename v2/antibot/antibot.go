@@ -36,17 +36,23 @@ func WithChecker(c AnswerChecker) Option {
 
 // New creates an AntiBot layer. Config.SecretKey must be >= 32 high-entropy bytes.
 func New(store Store, cfg Config, opts ...Option) (*Layer, error) {
-	if len(cfg.SecretKey) == 0 {
-		return nil, ErrNoSecretKey
-	}
-	if err := ValidateSecretKey(cfg.SecretKey); err != nil {
+	if err := cfg.Validate(); err != nil {
 		return nil, err
+	}
+	if r, ok := store.(*RedisStore); ok && (r == nil || (r.rdb == nil && r.v8 == nil)) {
+		return nil, fmt.Errorf("%w: missing Redis client", ErrStore)
 	}
 	if store == nil {
 		store = NewMemoryStore()
 	}
+	cfg = cfg.withDefaults()
+	if len(cfg.FreezeTTLs) > 0 {
+		if _, ok := store.(FreezeStore); !ok {
+			return nil, fmt.Errorf("%w: custom freeze policy requires FreezeStore", ErrStore)
+		}
+	}
 	l := &Layer{
-		cfg:     cfg.withDefaults(),
+		cfg:     cfg,
 		store:   store,
 		checker: DefaultChecker(),
 		now:     time.Now,
@@ -124,13 +130,13 @@ type IssueResponse struct {
 
 // VerifyRequest is the client solve payload.
 type VerifyRequest struct {
-	ID         string
-	Answer     json.RawMessage // SlideSubmit / RotateSubmit
-	Trajectory Trajectory
-	PoWNonce   string
-	ClientKey  string
-	Signals    ClientSignals
-	Browser    BrowserSignals
+	ID         string          `json:"id"`
+	Answer     json.RawMessage `json:"answer"` // SlideSubmit / RotateSubmit
+	Trajectory Trajectory      `json:"trajectory"`
+	PoWNonce   string          `json:"pow_nonce"`
+	ClientKey  string          `json:"-"`
+	Signals    ClientSignals   `json:"-"`
+	Browser    BrowserSignals  `json:"browser"`
 }
 
 // VerifyResult is returned on successful verification.
@@ -626,6 +632,9 @@ func (l *Layer) Verify(ctx context.Context, req VerifyRequest) (*VerifyResult, e
 				}
 			}
 		}
+		if l.cfg.ForceStrict && (issues.Suspicious() || !completedDrag(req.Trajectory.Events)) {
+			return fail(ErrBadTrajectory)
+		}
 		sr = l.cfg.Scorer.Score(req.Trajectory, ScoreContext{ElapsedMs: elapsed, Issues: issues})
 	}
 	ev.Score, ev.Components, ev.TrajectoryConsistent = sr.Score, sr.Components, sr.Consistent
@@ -658,16 +667,17 @@ func (l *Layer) Verify(ctx context.Context, req VerifyRequest) (*VerifyResult, e
 	}
 
 	if invisible {
-		if err := l.FinalizeSuccess(ctx, ipHash, claim.ClaimToken); err != nil {
-			return fail(wrapStore(err))
-		}
 		clean := isCleanSuccess(sr, bDelta, req.Signals, nowMs, l.cfg.MinSessionAge)
 		dec, err := l.EvaluateRisk(ctx, hash, RiskInputs{
 			Score: sr, BrowserDelta: bDelta, BrowserReasons: bReasons,
 			Signals: req.Signals, Solved: clean, NowMs: nowMs,
 		})
 		if err != nil {
+			_ = l.FinalizeAbort(ctx, ipHash, claim.ClaimToken)
 			return fail(err)
+		}
+		if err := l.FinalizeSuccess(ctx, ipHash, claim.ClaimToken); err != nil {
+			return fail(wrapStore(err))
 		}
 		if clean {
 			l.clearWarmup(ctx, hash)
@@ -707,7 +717,7 @@ func (l *Layer) Verify(ctx context.Context, req VerifyRequest) (*VerifyResult, e
 
 	// HardRejectScore: geometry was correct but behavior score is below threshold.
 	// Challenge is already consumed; abort geo lock (no freeze) and do not FinalizeSuccess.
-	if l.cfg.HardRejectScore > 0 && sr.Score < l.cfg.HardRejectScore {
+	if l.cfg.HardRejectScore > 0 && !(sr.Score >= l.cfg.HardRejectScore && sr.Score <= 1) {
 		_ = l.FinalizeAbort(ctx, ipHash, claim.ClaimToken)
 		dec, err := l.EvaluateRisk(ctx, hash, RiskInputs{
 			Score: sr, BrowserDelta: bDelta, BrowserReasons: bReasons,
@@ -720,19 +730,19 @@ func (l *Layer) Verify(ctx context.Context, req VerifyRequest) (*VerifyResult, e
 		return fail(ErrLowScore)
 	}
 
-	if err := l.FinalizeSuccess(ctx, ipHash, claim.ClaimToken); err != nil {
-		return fail(wrapStore(err))
-	}
-	l.NoteTrajectoryReplay(ctx, ipHash, req.Trajectory)
-
 	clean := isCleanSuccess(sr, bDelta, req.Signals, nowMs, l.cfg.MinSessionAge)
 	dec, err := l.EvaluateRisk(ctx, hash, RiskInputs{
 		Score: sr, BrowserDelta: bDelta, BrowserReasons: bReasons,
 		Signals: req.Signals, Solved: clean, NowMs: nowMs,
 	})
 	if err != nil {
+		_ = l.FinalizeAbort(ctx, ipHash, claim.ClaimToken)
 		return fail(err)
 	}
+	if err := l.FinalizeSuccess(ctx, ipHash, claim.ClaimToken); err != nil {
+		return fail(wrapStore(err))
+	}
+	l.NoteTrajectoryReplay(ctx, ipHash, req.Trajectory)
 	if clean {
 		l.clearWarmup(ctx, hash)
 	}

@@ -70,5 +70,6 @@ func (b *builder) Make() Captcha {
 	capt := newCaptcha()
 	capt.setOptions(b.opts...)
 	capt.setResources(b.resources...)
+	capt.prepareBackgrounds()
 	return capt
 }

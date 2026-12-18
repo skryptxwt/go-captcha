@@ -3,33 +3,14 @@ package tests
 import (
 	"image"
 	"os"
-	"testing"
 
 	"github.com/feerichnii/go-captcha/v2/base/codec"
 )
 
-// Backgrounds ship in ../resources/backgrounds. Slide tile graphs are sample
-// assets that live in the git-ignored fixtureDir; demo tests that need them are
-// skipped when it is absent so `go test ./...` stays green in CI.
-const fixtureDir = "../.cache"
-
-// fixturesAvailable reports whether the optional sample assets are present.
-// The directory alone is not enough (tooling may create an empty one), so a
-// representative file from each demo is checked.
+// Optional custom tile resources override the built-in graph.
 func fixturesAvailable() bool {
-	for _, f := range []string{"tile-1.png"} {
-		if _, err := os.Stat(fixtureDir + "/" + f); err != nil {
-			return false
-		}
-	}
-	return true
-}
-
-func requireFixtures(t *testing.T) {
-	t.Helper()
-	if !fixturesAvailable() {
-		t.Skipf("optional sample assets missing in %s (slide tile graphs)", fixtureDir)
-	}
+	_, err := os.Stat("../.cache/tile-1.png")
+	return err == nil
 }
 
 func loadPng(p string) (image.Image, error) {

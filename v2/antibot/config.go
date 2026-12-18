@@ -1,8 +1,10 @@
 package antibot
 
 import (
+	"bytes"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"math"
 	"net/netip"
 	"time"
@@ -29,6 +31,13 @@ type Config struct {
 
 	// TrustedProxies may forward X-Real-IP / X-Forwarded-For; others use RemoteAddr only.
 	TrustedProxies []netip.Prefix
+
+	// Opt-in fixed-window freeze policy. All zero preserves legacy escalation.
+	// FreezeThreshold counts tolerated wrong answers (5 means freeze on #6).
+	FreezeThreshold int
+	FreezeWindow    time.Duration
+	FreezeLevelTTL  time.Duration
+	FreezeTTLs      []time.Duration
 
 	// GlobalIssueRateMax / GlobalVerifyRateMax emergency hard limits (default 10000 / 20000).
 	GlobalIssueRateMax  int
@@ -76,6 +85,8 @@ type Config struct {
 	// HardRejectScore: 0 = disabled. If > 0, score below this fails the verify.
 	// Behavior score is a risk signal, not proof of humanity; keep this low or off.
 	HardRejectScore float64
+	// ForceStrict refuses startup without browser, piece and score checks.
+	ForceStrict bool
 	// RiskTTL is how long a client's risk level / stats persist (default 1h).
 	RiskTTL time.Duration
 	// MaxRiskLevel caps escalation. Default is derived so PoWMaxDifficulty is reachable:
@@ -192,6 +203,8 @@ func (c Config) RequirePiecePress() bool { return !c.AllowMissingPiecePress }
 
 func (c *Config) withDefaults() Config {
 	out := *c
+	out.SecretKey = append([]byte(nil), c.SecretKey...)
+	out.FreezeTTLs = append([]time.Duration(nil), c.FreezeTTLs...)
 	setDur := func(d *time.Duration, def time.Duration) {
 		if *d <= 0 {
 			*d = def
@@ -200,6 +213,13 @@ func (c *Config) withDefaults() Config {
 	setInt := func(v *int, def int) {
 		if *v <= 0 {
 			*v = def
+		}
+	}
+	if c.FreezeThreshold != 0 || c.FreezeWindow != 0 || c.FreezeLevelTTL != 0 || len(c.FreezeTTLs) != 0 {
+		setDur(&out.FreezeWindow, time.Minute)
+		setDur(&out.FreezeLevelTTL, 24*time.Hour)
+		if len(out.FreezeTTLs) == 0 {
+			out.FreezeTTLs = []time.Duration{15 * time.Second, 30 * time.Second, time.Minute, 5 * time.Minute}
 		}
 	}
 	setDur(&out.TTL, 90*time.Second)
@@ -304,6 +324,53 @@ func (c *Config) withDefaults() Config {
 	setInt(&out.PrecheckIssueRateMax, 40)
 	setInt(&out.PrecheckVerifyRateMax, 60)
 	return out
+}
+
+// Validate checks settings before defaults are applied. Zero preserves defaults.
+func (c Config) Validate() error {
+	if len(c.SecretKey) == 0 {
+		return ErrNoSecretKey
+	}
+	if err := ValidateSecretKey(c.SecretKey); err != nil {
+		return err
+	}
+	for _, v := range []float64{c.HardRejectScore, c.RiskThreshold, c.HighFailRate, c.HardModeBadRate} {
+		if math.IsNaN(v) || v < 0 || v > 1 {
+			return fmt.Errorf("antibot: invalid score or rate %g (expected 0..1)", v)
+		}
+	}
+	if c.ForceStrict {
+		// Catch repeated sample material, never infer entropy from the length alone.
+		for period := 1; period <= len(c.SecretKey)/2 && period <= 32; period++ {
+			if bytes.Equal(c.SecretKey[period:], c.SecretKey[:len(c.SecretKey)-period]) {
+				return ErrWeakSecretKey
+			}
+		}
+	}
+	if c.ForceStrict && (c.HardRejectScore <= 0 || c.AllowMissingPiecePress || c.AllowNonBrowser || c.EnableInvisible || c.DisableReplayCheck) {
+		return errors.New("antibot: strict verification requires a hard score threshold, browser, piece, visual challenge and replay checks")
+	}
+	if c.FreezeThreshold < 0 || c.FreezeThreshold > math.MaxInt32 || len(c.FreezeTTLs) > 64 {
+		return errors.New("antibot: invalid freeze threshold or more than 64 levels")
+	}
+	for _, ttl := range []time.Duration{c.FreezeWindow, c.FreezeLevelTTL, c.TTL, c.RateWindow, c.RiskTTL, c.FailRateWindow, c.GeoLockTTL, c.ReplayTTL, c.MinSolveTime, c.PrecheckTTL, c.PrecheckMinSolveTime} {
+		if ttl != 0 && ttl < time.Millisecond {
+			return errors.New("antibot: durations must be at least 1ms")
+		}
+	}
+	for i, ttl := range c.FreezeTTLs {
+		if ttl < time.Millisecond || ttl%time.Millisecond != 0 || (i > 0 && ttl < c.FreezeTTLs[i-1]) {
+			return fmt.Errorf("antibot: FreezeTTLs[%d] must be positive whole milliseconds in nondecreasing order", i)
+		}
+	}
+	if c.SlidePadding < 0 || c.RotatePadding < 0 || c.MaxTrajectoryPoints < 0 || c.MaxTrajectoryEvents < 0 || c.MaxAnswerBytes < 0 || c.MaxJumpPx < 0 || math.IsNaN(c.MaxJumpPx) || math.IsInf(c.MaxJumpPx, 0) ||
+		c.IssueRateMax < 0 || c.VerifyRateMax < 0 || c.GlobalIssueRateMax < 0 || c.GlobalVerifyRateMax < 0 {
+		return errors.New("antibot: invalid padding, trajectory or rate limits")
+	}
+	if c.PoWBaseDifficulty > MaxPoWDifficultyBits || c.PoWMaxDifficulty > MaxPoWDifficultyBits || c.PoWProbeProb > 1 || math.IsNaN(c.PoWProbeProb) {
+		return errors.New("antibot: invalid PoW settings")
+	}
+	return nil
 }
 
 // ValidateSecretKey checks length and rejects trivially weak keys.

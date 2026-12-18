@@ -101,3 +101,32 @@ func IsClientError(err error) bool {
 	code := ErrorCode(err)
 	return code != "" && code != CodeInternal
 }
+
+// Failure describes the UI action and captcha accounting. CountFailure means
+// a wrong geometry answer, never an instruction to increment account lockouts.
+// Retryable permits a new user attempt after any indicated delay, not a replay.
+type Failure struct {
+	Code         string `json:"error_code"`
+	RetryAfterMs int64  `json:"retry_after_ms,omitempty"`
+	Retryable    bool   `json:"retryable"`
+	CountFailure bool   `json:"-"`
+}
+
+// ClassifyFailure preserves ErrorCode for existing callers. A wrong answer
+// triggering cooldown is reported as locked, but still counts exactly once.
+func ClassifyFailure(err error) Failure {
+	f := Failure{Code: ErrorCode(err), RetryAfterMs: RetryAfterMs(err)}
+	switch f.Code {
+	case CodeBadGeometry:
+		f.CountFailure = true
+		f.Retryable = true
+		if f.RetryAfterMs > 0 {
+			f.Code = CodeLocked
+		}
+	case CodeLocked, CodeRateLimited, CodeNotFound, CodeLowScore, CodeTooFast,
+		CodeBadTrajectory, CodePiecePressRequired, CodePoWInvalid, CodeJSFailed,
+		CodePrecheckRequired, CodePrecheckExpired, CodePrecheckFailed:
+		f.Retryable = true
+	}
+	return f
+}

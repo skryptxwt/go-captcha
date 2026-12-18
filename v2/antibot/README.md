@@ -1,5 +1,7 @@
 # antibot
 
+[滑块组件接入指南](../COMPONENT.zh-CN.md) · See the integration guide for the opt-in fixed window and configurable freeze levels. The original escalation below applies when all freeze settings are zero.
+
 AntiBot orchestration around go-captcha (Slide / Rotate): **issue-first puzzle**, hidden JS/PoW on verify, **one-shot geometry**, session+IP binding, escalating freeze, adaptive PoW, trajectory risk, optional invisible/a11y.
 
 This document explains **how the stack is wired**, **how decisions are made**, and **which delays/TTLs apply**. Client helpers: [`client/`](client/). HTTP sketch: [`example_http_test.go`](example_http_test.go).

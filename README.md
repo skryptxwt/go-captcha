@@ -7,6 +7,8 @@
 <a href="https://github.com/feerichnii/go-captcha/blob/master/LICENSE"><img src="https://img.shields.io/badge/License-Apache2.0-green.svg"/></a>
 </div>
 
+[滑块组件接入指南 · Redis v8/v9、素材和冻结策略](v2/COMPONENT.zh-CN.md)
+
 <br/>
 
 <p align="center">

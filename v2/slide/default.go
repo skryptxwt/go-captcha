@@ -53,6 +53,6 @@ func defaultTileDistort() TileDistortConfig {
 // defaultResource is to the default resource
 func defaultResource() Resource {
 	return func(resources *Resources) {
-		// ...
+		resources.rangGraphImage = []*GraphImage{builtinGraph}
 	}
 }
