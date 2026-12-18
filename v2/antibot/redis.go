@@ -3,15 +3,40 @@ package antibot
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
 
+	redis8 "github.com/go-redis/redis/v8"
 	"github.com/redis/go-redis/v9"
 )
 
+// Both clients use the same Lua source and EVALSHA fallback.
+type redisScript struct {
+	v8 *redis8.Script
+	v9 *redis.Script
+}
+
+func newScript(src string) redisScript {
+	return redisScript{redis8.NewScript(src), redis.NewScript(src)}
+}
+
+type scriptResult interface {
+	Int64() (int64, error)
+	Result() (interface{}, error)
+	Err() error
+}
+
+func (s redisScript) run(ctx context.Context, r *RedisStore, keys []string, args ...interface{}) scriptResult {
+	if r.v8 != nil {
+		return s.v8.Run(ctx, r.v8, keys, args...)
+	}
+	return s.v9.Run(ctx, r.rdb, keys, args...)
+}
+
 // incrByWithTTL sets the TTL atomically on first create and clamps to >= 0.
-var incrByWithTTL = redis.NewScript(`
+var incrByWithTTL = newScript(`
 local n = redis.call('INCRBY', KEYS[1], ARGV[1])
 if redis.call('PTTL', KEYS[1]) < 0 and tonumber(ARGV[2]) > 0 then
   redis.call('PEXPIRE', KEYS[1], ARGV[2])
@@ -28,7 +53,7 @@ return n
 
 // KEYS[1]=freeze [2]=epoch [3]=active [4]=newChallenge
 // ARGV[1]=recordJSON [2]=challengeID [3]=chTTL_ms [4]=epochTTL_ms [5]=nowMs [6]=chKeyPrefix
-var issueChallengeScript = redis.NewScript(`
+var issueChallengeScript = newScript(`
 local freeze = redis.call('GET', KEYS[1])
 if freeze then
   return redis.error_reply('LOCKED:' .. freeze)
@@ -50,7 +75,7 @@ return 1
 
 // KEYS[1]=freeze [2]=geo [3]=challenge [4]=epoch [5]=active
 // ARGV[1]=expectClient [2]=expectIP [3]=token [4]=geoTTL_ms [5]=nowMs [6]=challengeID
-var claimGeometryScript = redis.NewScript(`
+var claimGeometryScript = newScript(`
 local freeze = redis.call('GET', KEYS[1])
 if freeze then
   return redis.error_reply('LOCKED:' .. freeze)
@@ -85,35 +110,48 @@ redis.call('DEL', KEYS[5])
 return raw
 `)
 
-var releaseGeoScript = redis.NewScript(`
+var releaseGeoScript = newScript(`
 local v = redis.call('GET', KEYS[1])
 if v and v == ARGV[1] then
   redis.call('DEL', KEYS[1])
+  if #KEYS == 3 then redis.call('DEL', KEYS[2], KEYS[3]) end
+  return 1
 end
-return 1
+return 0
 `)
 
 // KEYS[1]=geo [2]=freeze [3]=bind [4]=badgeo [5]=risk [6]=epoch
 // ARGV[1]=claimToken [2]=nowMs [3]=badGeoTTL_ms [4]=epochTTL_ms [5]=riskTTL_ms
-// Returns retry_after_ms or 0 for STALE
-var finalizeFailureScript = redis.NewScript(`
+// KEYS[7..8]=window counter and level. ARGV[6..8]=threshold, window, level TTL.
+// ARGV[9..]=freeze durations. -1 means stale claim, 0 means no freeze.
+var finalizeFailureScript = newScript(`
 local geo = redis.call('GET', KEYS[1])
 if not geo or geo ~= ARGV[1] then
-  return 0
+  return -1
 end
 local n = redis.call('INCR', KEYS[4])
 if redis.call('PTTL', KEYS[4]) < 0 and tonumber(ARGV[3]) > 0 then
   redis.call('PEXPIRE', KEYS[4], ARGV[3])
 end
-local ttlMs
-if n <= 1 then ttlMs = 2000
-elseif n == 2 then ttlMs = 5000
-elseif n == 3 then ttlMs = 15000
-elseif n == 4 then ttlMs = 60000
-else ttlMs = 300000 end
-local untilMs = tonumber(ARGV[2]) + ttlMs
-redis.call('SET', KEYS[2], tostring(untilMs), 'PX', ttlMs)
-redis.call('SET', KEYS[3], tostring(untilMs), 'PX', ttlMs)
+local ttlMs = 0
+if #ARGV > 8 then
+  local count = redis.call('INCR', KEYS[7])
+  if count == 1 then redis.call('PEXPIRE', KEYS[7], ARGV[7]) end
+  if count > tonumber(ARGV[6]) then
+    redis.call('DEL', KEYS[7])
+    local level = redis.call('INCR', KEYS[8])
+    redis.call('PEXPIRE', KEYS[8], ARGV[8])
+    ttlMs = tonumber(ARGV[math.min(8+level, #ARGV)])
+  end
+else
+  local legacy = {2000, 5000, 15000, 60000, 300000}
+  ttlMs = legacy[math.min(n, #legacy)]
+end
+if ttlMs > 0 then
+  local untilMs = tonumber(ARGV[2]) + ttlMs
+  redis.call('SET', KEYS[2], tostring(untilMs), 'PX', ttlMs)
+  redis.call('SET', KEYS[3], tostring(untilMs), 'PX', ttlMs)
+end
 local rn = redis.call('INCR', KEYS[5])
 if redis.call('PTTL', KEYS[5]) < 0 and tonumber(ARGV[5]) > 0 then
   redis.call('PEXPIRE', KEYS[5], ARGV[5])
@@ -127,16 +165,48 @@ return ttlMs
 // RedisStore implements Store with go-redis.
 type RedisStore struct {
 	rdb redis.UniversalClient
+	v8  redis8.UniversalClient
+}
+
+// A typed nil *redis.Client also fits a UniversalClient interface.
+func missingClient(client interface{}) bool {
+	return client == nil || (reflect.ValueOf(client).Kind() == reflect.Ptr && reflect.ValueOf(client).IsNil())
 }
 
 // NewRedisStore wraps an existing go-redis client (Client, ClusterClient, ...).
 func NewRedisStore(rdb redis.UniversalClient) *RedisStore {
+	if missingClient(rdb) {
+		return nil
+	}
 	return &RedisStore{rdb: rdb}
 }
 
-var _ GeometryStore = (*RedisStore)(nil)
+// NewRedisStoreV8 reuses the caller's v8 client, including Sentinel failover clients.
+// The caller owns the pool and its lifecycle.
+func NewRedisStoreV8(client redis8.UniversalClient) *RedisStore {
+	if missingClient(client) {
+		return nil
+	}
+	return &RedisStore{v8: client}
+}
+
+var _ FreezeStore = (*RedisStore)(nil)
+
+func (r *RedisStore) RemainingTTL(ctx context.Context, key string) (time.Duration, error) {
+	if r.v8 != nil {
+		return r.v8.PTTL(ctx, key).Result()
+	}
+	return r.rdb.PTTL(ctx, key).Result()
+}
 
 func (r *RedisStore) Get(ctx context.Context, key string) ([]byte, error) {
+	if r.v8 != nil {
+		b, err := r.v8.Get(ctx, key).Bytes()
+		if err == redis8.Nil {
+			return nil, ErrNotFound
+		}
+		return b, err
+	}
 	b, err := r.rdb.Get(ctx, key).Bytes()
 	if err == redis.Nil {
 		return nil, ErrNotFound
@@ -145,6 +215,13 @@ func (r *RedisStore) Get(ctx context.Context, key string) ([]byte, error) {
 }
 
 func (r *RedisStore) GetDel(ctx context.Context, key string) ([]byte, error) {
+	if r.v8 != nil {
+		b, err := r.v8.GetDel(ctx, key).Bytes()
+		if err == redis8.Nil {
+			return nil, ErrNotFound
+		}
+		return b, err
+	}
 	b, err := r.rdb.GetDel(ctx, key).Bytes()
 	if err == redis.Nil {
 		return nil, ErrNotFound
@@ -153,14 +230,23 @@ func (r *RedisStore) GetDel(ctx context.Context, key string) ([]byte, error) {
 }
 
 func (r *RedisStore) Set(ctx context.Context, key string, value []byte, ttl time.Duration) error {
+	if r.v8 != nil {
+		return r.v8.Set(ctx, key, value, ttl).Err()
+	}
 	return r.rdb.Set(ctx, key, value, ttl).Err()
 }
 
 func (r *RedisStore) SetNX(ctx context.Context, key string, value []byte, ttl time.Duration) (bool, error) {
+	if r.v8 != nil {
+		return r.v8.SetNX(ctx, key, value, ttl).Result()
+	}
 	return r.rdb.SetNX(ctx, key, value, ttl).Result()
 }
 
 func (r *RedisStore) Delete(ctx context.Context, key string) error {
+	if r.v8 != nil {
+		return r.v8.Del(ctx, key).Err()
+	}
 	return r.rdb.Del(ctx, key).Err()
 }
 
@@ -169,7 +255,7 @@ func (r *RedisStore) Incr(ctx context.Context, key string, ttl time.Duration) (i
 }
 
 func (r *RedisStore) IncrBy(ctx context.Context, key string, delta int64, ttl time.Duration) (int64, error) {
-	return incrByWithTTL.Run(ctx, r.rdb, []string{key}, delta, ttl.Milliseconds()).Int64()
+	return incrByWithTTL.run(ctx, r, []string{key}, delta, ttl.Milliseconds()).Int64()
 }
 
 func (r *RedisStore) IssueChallengeAtomic(ctx context.Context, args IssueChallengeArgs) error {
@@ -183,7 +269,7 @@ func (r *RedisStore) IssueChallengeAtomic(ctx context.Context, args IssueChallen
 	if err != nil {
 		return err
 	}
-	_, err = issueChallengeScript.Run(ctx, r.rdb,
+	_, err = issueChallengeScript.run(ctx, r,
 		[]string{args.FreezeKey, args.EpochKey, args.ActiveKey, args.ChallengeKey},
 		string(raw), args.Record.ID, args.ChallengeTTL.Milliseconds(), args.EpochTTL.Milliseconds(),
 		args.NowMs, args.ChKeyPrefix,
@@ -195,7 +281,7 @@ func (r *RedisStore) IssueChallengeAtomic(ctx context.Context, args IssueChallen
 }
 
 func (r *RedisStore) ClaimGeometryAtomic(ctx context.Context, args ClaimGeometryArgs) (*ChallengeRecord, error) {
-	res, err := claimGeometryScript.Run(ctx, r.rdb,
+	res, err := claimGeometryScript.run(ctx, r,
 		[]string{args.FreezeKey, args.GeoKey, args.ChallengeKey, args.EpochKey, args.ActiveKey},
 		args.ExpectClient, args.ExpectIP, args.ClaimToken, args.GeoTTL.Milliseconds(), args.NowMs, args.ChallengeID,
 	).Result()
@@ -219,16 +305,39 @@ func (r *RedisStore) ClaimGeometryAtomic(ctx context.Context, args ClaimGeometry
 }
 
 func (r *RedisStore) ReleaseGeoLock(ctx context.Context, geoKey, claimToken string) error {
-	return releaseGeoScript.Run(ctx, r.rdb, []string{geoKey}, claimToken).Err()
+	return releaseGeoScript.run(ctx, r, []string{geoKey}, claimToken).Err()
+}
+
+func (r *RedisStore) FinalizeSuccessAtomic(ctx context.Context, geoKey, claimToken, countKey, levelKey string) error {
+	n, err := releaseGeoScript.run(ctx, r, []string{geoKey, countKey, levelKey}, claimToken).Int64()
+	if err != nil {
+		return wrapStore(err)
+	}
+	if n != 1 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 func (r *RedisStore) FinalizeFailureAtomic(ctx context.Context, args FinalizeFailureArgs) (int64, error) {
-	n, err := finalizeFailureScript.Run(ctx, r.rdb,
-		[]string{args.GeoKey, args.FreezeKey, args.BindKey, args.BadGeoKey, args.RiskKey, args.EpochKey},
-		args.ClaimToken, args.NowMs, args.BadGeoTTL.Milliseconds(), args.EpochTTL.Milliseconds(), args.RiskTTL.Milliseconds(),
-	).Int64()
+	keys := []string{args.GeoKey, args.FreezeKey, args.BindKey, args.BadGeoKey, args.RiskKey, args.EpochKey}
+	argv := []interface{}{args.ClaimToken, args.NowMs, args.BadGeoTTL.Milliseconds(), args.EpochTTL.Milliseconds(), args.RiskTTL.Milliseconds()}
+	if len(args.FreezeTTLs) > 0 {
+		keys = append(keys, args.CountKey, args.LevelKey)
+		argv = append(argv, args.FreezeThreshold, args.FreezeWindow.Milliseconds(), args.FreezeLevelTTL.Milliseconds())
+		for _, ttl := range args.FreezeTTLs {
+			argv = append(argv, ttl.Milliseconds())
+		}
+	}
+	n, err := finalizeFailureScript.run(ctx, r, keys, argv...).Int64()
 	if err != nil {
 		return 0, wrapStore(err)
+	}
+	if n < 0 {
+		if len(args.FreezeTTLs) > 0 {
+			return 0, ErrNotFound
+		}
+		return 0, nil
 	}
 	return n, nil
 }

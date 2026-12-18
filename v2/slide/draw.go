@@ -9,8 +9,8 @@ package slide
 import (
 	"image"
 
-	"github.com/feerichnii/go-captcha/v2/base/canvas"
-	"github.com/feerichnii/go-captcha/v2/base/randgen"
+	"github.com/skryptxwt/go-captcha/v2/base/canvas"
+	"github.com/skryptxwt/go-captcha/v2/base/randgen"
 	"golang.org/x/image/draw"
 )
 

@@ -7,7 +7,7 @@
 package rotate
 
 import (
-	"github.com/feerichnii/go-captcha/v2/base/option"
+	"github.com/skryptxwt/go-captcha/v2/base/option"
 )
 
 // defaultOptions .

@@ -2,10 +2,12 @@
 <img width="140" style="padding-top: 40px; margin: 0;" src="assets/gocaptcha_antibot_logo.png" alt="GoCaptcha AntiBot Edition logo"/>
 <h1 style="margin: 0; padding: 0">GoCaptcha · AntiBot Edition</h1>
 <p>Hardened behavioral CAPTCHA for Golang</p>
-<a href="https://goreportcard.com/report/github.com/feerichnii/go-captcha"><img src="https://goreportcard.com/badge/github.com/feerichnii/go-captcha"/></a>
-<a href="https://godoc.org/github.com/feerichnii/go-captcha"><img src="https://godoc.org/github.com/feerichnii/go-captcha?status.svg"/></a>
-<a href="https://github.com/feerichnii/go-captcha/blob/master/LICENSE"><img src="https://img.shields.io/badge/License-Apache2.0-green.svg"/></a>
+<a href="https://goreportcard.com/report/github.com/skryptxwt/go-captcha/v2"><img src="https://goreportcard.com/badge/github.com/skryptxwt/go-captcha/v2"/></a>
+<a href="https://pkg.go.dev/github.com/skryptxwt/go-captcha/v2"><img src="https://pkg.go.dev/badge/github.com/skryptxwt/go-captcha/v2.svg" alt="Go Reference"/></a>
+<a href="https://github.com/skryptxwt/go-captcha/blob/master/LICENSE"><img src="https://img.shields.io/badge/License-Apache2.0-green.svg"/></a>
 </div>
+
+[滑块组件接入指南 · Redis v8/v9、素材和冻结策略](v2/COMPONENT.zh-CN.md)
 
 <br/>
 
@@ -58,7 +60,7 @@ This edition focuses on making the CAPTCHA hard for automated solvers without ch
 | [online demo](http://gocaptcha.wencodes.com/demo/)                         | GoCaptcha Online Demo                                                                                                                                                                                     |
 | [go-captcha-example](https://github.com/wenlng/go-captcha-example)         | Golang + Web + APP Example                                                                                                                                                                                |
 | [go-captcha-assets](https://github.com/wenlng/go-captcha-assets)           | Embedded Resource Assets for Golang                                                                                                                                                                       |
-| [go-captcha](https://github.com/feerichnii/go-captcha)                         | Golang CAPTCHA Library                                                                                                                                                                                    |
+| [go-captcha](https://github.com/skryptxwt/go-captcha)                         | Golang CAPTCHA Library                                                                                                                                                                                    |
 | [go-captcha-jslib](https://github.com/wenlng/go-captcha-jslib)             | JavaScript CAPTCHA Library                                                                                                                                                                                |
 | [go-captcha-vue](https://github.com/wenlng/go-captcha-vue)                 | Vue CAPTCHA Library                                                                                                                                                                                       |
 | [go-captcha-react](https://github.com/wenlng/go-captcha-react)             | React CAPTCHA Library                                                                                                                                                                                     |
@@ -95,20 +97,23 @@ This edition focuses on making the CAPTCHA hard for automated solvers without ch
 <br/>
 
 ## Install
+
+This fork of [feerichnii/go-captcha](https://github.com/feerichnii/go-captcha) uses its own Go module path. Set `REV` to a commit containing the module rename or a release tag from this fork. Use `@latest` only once it resolves to a version containing the rename.
+
 ```shell
-$ go get -u github.com/feerichnii/go-captcha/v2@latest
+go get "github.com/skryptxwt/go-captcha/v2@${REV}"
 ```
+
+When migrating, update all Go imports to the fork path, remove the previous module's `replace` directive, and run `go mod tidy` in each consuming module.
 
 ## Import Module
 ```go
-package main
-
-// Import modules on demand
-import "github.com/feerichnii/go-captcha/v2/${slide|rotate}"
-
-func main(){
-   // ...
-}
+// Import only the packages you use.
+import (
+    "github.com/skryptxwt/go-captcha/v2/antibot"
+    "github.com/skryptxwt/go-captcha/v2/rotate"
+    "github.com/skryptxwt/go-captcha/v2/slide"
+)
 ```
 
 <br />
@@ -135,9 +140,9 @@ import (
 	"log"
 	"io/ioutil"
 
-	"github.com/feerichnii/go-captcha/v2/base/option"
-	"github.com/feerichnii/go-captcha/v2/slide"
-	"github.com/feerichnii/go-captcha/v2/base/codec"
+	"github.com/skryptxwt/go-captcha/v2/base/option"
+	"github.com/skryptxwt/go-captcha/v2/slide"
+	"github.com/skryptxwt/go-captcha/v2/base/codec"
 )
 
 var slideTileCapt slide.Captcha
@@ -322,8 +327,8 @@ import (
 	"log"
 	"io/ioutil"
 
-	"github.com/feerichnii/go-captcha/v2/rotate"
-	"github.com/feerichnii/go-captcha/v2/base/codec"
+	"github.com/skryptxwt/go-captcha/v2/rotate"
+	"github.com/skryptxwt/go-captcha/v2/base/codec"
 )
 
 var rotateCapt rotate.Captcha
@@ -536,8 +541,8 @@ import (
     "os"
     "time"
 
-    "github.com/feerichnii/go-captcha/v2/antibot"
-    "github.com/feerichnii/go-captcha/v2/slide"
+    "github.com/skryptxwt/go-captcha/v2/antibot"
+    "github.com/skryptxwt/go-captcha/v2/slide"
     "github.com/redis/go-redis/v9"
 )
 

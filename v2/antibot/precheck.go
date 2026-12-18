@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/feerichnii/go-captcha/v2/base/challenge"
+	"github.com/skryptxwt/go-captcha/v2/base/challenge"
 )
 
 // PrecheckRecord is Stage-1 checkbox state (not a geometry ChallengeRecord).

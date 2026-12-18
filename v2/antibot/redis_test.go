@@ -18,7 +18,7 @@ func redisStore(t *testing.T) *RedisStore {
 	}
 	rdb := redis.NewClient(&redis.Options{Addr: addr})
 	if err := rdb.Ping(context.Background()).Err(); err != nil {
-		t.Skipf("redis unreachable: %v", err)
+		t.Fatalf("redis unreachable: %v", err)
 	}
 	t.Cleanup(func() { _ = rdb.Close() })
 	return NewRedisStore(rdb)
@@ -90,7 +90,7 @@ func TestRedisLayerEndToEnd(t *testing.T) {
 	clk := &fakeClock{t: time.Now()}
 	l.now = clk.now
 	iss := issueSlide(t, l, clk, "redis-client")
-	if _, err := l.Verify(context.Background(), VerifyRequest{ID: iss.ID, Answer: mustJSON(SlideSubmit{X: 120, Y: 80}), Trajectory: humanTrajectory(), ClientKey: "redis-client"}); err != nil {
+	if _, err := verifyOK(t, l, iss, "redis-client", mustJSON(SlideSubmit{X: 120, Y: 80}), humanTrajectory()); err != nil {
 		t.Fatal(err)
 	}
 }

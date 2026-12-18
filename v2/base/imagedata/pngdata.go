@@ -9,8 +9,8 @@ package imagedata
 import (
 	"image"
 
-	"github.com/feerichnii/go-captcha/v2/base/codec"
-	"github.com/feerichnii/go-captcha/v2/base/option"
+	"github.com/skryptxwt/go-captcha/v2/base/codec"
+	"github.com/skryptxwt/go-captcha/v2/base/option"
 )
 
 // PNGImageData interface for PNG image data

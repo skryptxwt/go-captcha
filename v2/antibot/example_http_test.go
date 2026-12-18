@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/feerichnii/go-captcha/v2/antibot"
-	"github.com/feerichnii/go-captcha/v2/slide"
+	"github.com/skryptxwt/go-captcha/v2/antibot"
+	"github.com/skryptxwt/go-captcha/v2/slide"
 )
 
 // Example shows Issue → Verify. Client solves the puzzle first; on «Проверить

@@ -3,8 +3,8 @@ package slide
 import (
 	"image"
 
-	"github.com/feerichnii/go-captcha/v2/base/randgen"
-	"github.com/feerichnii/go-captcha/v2/base/random"
+	"github.com/skryptxwt/go-captcha/v2/base/randgen"
+	"github.com/skryptxwt/go-captcha/v2/base/random"
 )
 
 // regionFeat captures local image stats for decoy similarity matching.

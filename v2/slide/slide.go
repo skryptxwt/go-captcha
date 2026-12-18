@@ -11,12 +11,12 @@ import (
 	"image"
 	"math"
 
-	"github.com/feerichnii/go-captcha/v2/base/helper"
-	"github.com/feerichnii/go-captcha/v2/base/imagedata"
-	"github.com/feerichnii/go-captcha/v2/base/logger"
-	"github.com/feerichnii/go-captcha/v2/base/option"
-	"github.com/feerichnii/go-captcha/v2/base/randgen"
-	"github.com/feerichnii/go-captcha/v2/base/random"
+	"github.com/skryptxwt/go-captcha/v2/base/helper"
+	"github.com/skryptxwt/go-captcha/v2/base/imagedata"
+	"github.com/skryptxwt/go-captcha/v2/base/logger"
+	"github.com/skryptxwt/go-captcha/v2/base/option"
+	"github.com/skryptxwt/go-captcha/v2/base/randgen"
+	"github.com/skryptxwt/go-captcha/v2/base/random"
 	"golang.org/x/image/draw"
 )
 
@@ -54,7 +54,7 @@ type captcha struct {
 }
 
 // newCaptcha creates a slide CAPTCHA instance (horizontal slide, fixed Y).
-func newCaptcha(opts ...Option) Captcha {
+func newCaptcha(opts ...Option) *captcha {
 	capt := &captcha{
 		logger:    logger.New(),
 		drawImage: NewDrawImage(),
@@ -172,11 +172,9 @@ func cropMasterBackground(bg image.Image, width, height int) image.Image {
 	if bg == nil || width <= 0 || height <= 0 {
 		return bg
 	}
-	b := bg.Bounds()
 	dst := image.NewNRGBA(image.Rect(0, 0, width, height))
 	point := randgen.RangCutImagePosTextured(width, height, bg, 16)
 	draw.Draw(dst, dst.Bounds(), bg, point, draw.Src)
-	_ = b
 	return dst
 }
 
@@ -405,9 +403,44 @@ func (c *captcha) genGraphBlocksScattered(bg image.Image, imageSize *option.Size
 	return blocks, point
 }
 
+// NewWithBackgrounds validates and prepares a reusable slider at startup.
+func NewWithBackgrounds(images []image.Image, opts ...Option) (Captcha, error) {
+	c := newCaptcha(opts...)
+	c.setResources(WithBackgrounds(images))
+	c.prepareBackgrounds()
+	if err := c.check(); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+func (c *captcha) prepareBackgrounds() {
+	s := c.opts.imageSize
+	if s.Width <= 0 || s.Height <= 0 || s.Width > 4096 || s.Height > 4096 {
+		return
+	}
+	input := c.resources.rangBackgrounds
+	out := make([]image.Image, len(input))
+	for i, img := range input {
+		out[i] = fitBackground(img, s.Width, s.Height)
+		if out[i] == nil {
+			c.resources.rangBackgrounds = nil
+			return
+		}
+	}
+	c.resources.rangBackgrounds = out
+}
+
 func (c *captcha) check() error {
+	s, g := c.opts.imageSize, c.opts.rangeGraphSize
+	if s.Width > 4096 || s.Height > 4096 || g.Min < 10 || g.Max < g.Min || g.Max > s.Height-10 || g.Max > (s.Width-5)/2 || s.Width <= 0 || s.Height <= 0 {
+		return GenerateDataErr
+	}
+	if len(c.resources.rangGraphImage) == 0 {
+		return GraphImageErr
+	}
 	for _, tile := range c.resources.rangGraphImage {
-		if tile.OverlayImage == nil {
+		if tile == nil || tile.OverlayImage == nil {
 			return ImageTypeErr
 		} else if tile.ShadowImage == nil {
 			return ShadowImageTypeErr

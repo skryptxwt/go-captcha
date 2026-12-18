@@ -13,11 +13,11 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/feerichnii/go-captcha/v2/antibot"
-	"github.com/feerichnii/go-captcha/v2/base/codec"
-	"github.com/feerichnii/go-captcha/v2/base/option"
-	"github.com/feerichnii/go-captcha/v2/rotate"
-	"github.com/feerichnii/go-captcha/v2/slide"
+	"github.com/skryptxwt/go-captcha/v2/antibot"
+	"github.com/skryptxwt/go-captcha/v2/base/codec"
+	"github.com/skryptxwt/go-captcha/v2/base/option"
+	"github.com/skryptxwt/go-captcha/v2/rotate"
+	"github.com/skryptxwt/go-captcha/v2/slide"
 )
 
 func main() {
