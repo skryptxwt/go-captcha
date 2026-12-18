@@ -11,12 +11,12 @@ import (
 	"image"
 	"math"
 
-	"github.com/feerichnii/go-captcha/v2/base/helper"
-	"github.com/feerichnii/go-captcha/v2/base/imagedata"
-	"github.com/feerichnii/go-captcha/v2/base/logger"
-	"github.com/feerichnii/go-captcha/v2/base/option"
-	"github.com/feerichnii/go-captcha/v2/base/randgen"
-	"github.com/feerichnii/go-captcha/v2/base/random"
+	"github.com/skryptxwt/go-captcha/v2/base/helper"
+	"github.com/skryptxwt/go-captcha/v2/base/imagedata"
+	"github.com/skryptxwt/go-captcha/v2/base/logger"
+	"github.com/skryptxwt/go-captcha/v2/base/option"
+	"github.com/skryptxwt/go-captcha/v2/base/randgen"
+	"github.com/skryptxwt/go-captcha/v2/base/random"
 	"golang.org/x/image/draw"
 )
 

@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"image"
 
-	"github.com/feerichnii/go-captcha/v2/slide"
+	"github.com/skryptxwt/go-captcha/v2/slide"
 )
 
 // SlideService combines image generation and Layer verification. Construct once

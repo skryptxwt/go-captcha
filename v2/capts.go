@@ -7,8 +7,8 @@
 package v2
 
 import (
-	"github.com/feerichnii/go-captcha/v2/rotate"
-	"github.com/feerichnii/go-captcha/v2/slide"
+	"github.com/skryptxwt/go-captcha/v2/rotate"
+	"github.com/skryptxwt/go-captcha/v2/slide"
 )
 
 // Version # of captcha

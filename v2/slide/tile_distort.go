@@ -5,7 +5,7 @@ import (
 	"image/color"
 	"math"
 
-	"github.com/feerichnii/go-captcha/v2/base/random"
+	"github.com/skryptxwt/go-captcha/v2/base/random"
 	"golang.org/x/image/draw"
 )
 

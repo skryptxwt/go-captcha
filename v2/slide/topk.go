@@ -3,7 +3,7 @@ package slide
 import (
 	"sort"
 
-	"github.com/feerichnii/go-captcha/v2/base/random"
+	"github.com/skryptxwt/go-captcha/v2/base/random"
 )
 
 // pickRealSlotTopK chooses the real notch uniformly from the K highest-texture

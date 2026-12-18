@@ -3,8 +3,8 @@ package antibot
 import (
 	"encoding/json"
 
-	"github.com/feerichnii/go-captcha/v2/rotate"
-	"github.com/feerichnii/go-captcha/v2/slide"
+	"github.com/skryptxwt/go-captcha/v2/rotate"
+	"github.com/skryptxwt/go-captcha/v2/slide"
 )
 
 // AnswerChecker validates a submitted answer against the stored (decrypted) secret.

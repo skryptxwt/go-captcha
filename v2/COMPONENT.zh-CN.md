@@ -1,18 +1,23 @@
 # 滑块组件接入指南
 
-适用范围为已有 Portal 登录、注册和找回密码服务，采用 Go 进程内调用和浏览器端 AntiBotClient。基线为 [skryptxwt/go-captcha](https://github.com/skryptxwt/go-captcha) 的 9cf6ef1212718806ca75eacfef022571b9cdfdcd。本文对应本地 feature/antibot-component 分支。
+适用范围为已有 Portal 登录、注册和找回密码服务，采用 Go 进程内调用和浏览器端 AntiBotClient。本文适用于 [skryptxwt/go-captcha](https://github.com/skryptxwt/go-captcha) 启用独立模块路径后的版本。
 
 ## 1. 引入依赖
 
-为兼容已有 import，v2 保留模块路径 github.com/feerichnii/go-captcha/v2。只在主模块替换来源，避免同一个模块使用两套 import。将源码放到业务模块旁边时，可在业务 go.mod 中使用下面的配置。
+在各业务模块中把所有 Go import 的前缀从 `github.com/feerichnii/go-captcha/v2` 改成 `github.com/skryptxwt/go-captcha/v2`，同步更新测试和示例。移除旧模块对应的 `replace` 和直接 `require`。若使用 `go.work`，同步检查工作区的替换规则。
 
-```go
-require github.com/feerichnii/go-captcha/v2 v2.0.0-20260908101237-9cf6ef121271
+将 `REV` 设为包含路径改名的提交哈希或基于该提交发布的版本号。合并前请直接指定提交哈希。内网使用 Go 模块代理时，先确认代理已同步该版本及其依赖。
 
-replace github.com/feerichnii/go-captcha/v2 => ../go-captcha/v2
+```sh
+go get "github.com/skryptxwt/go-captcha/v2@${REV}"
+go mod tidy
+go list -m github.com/skryptxwt/go-captcha/v2
+go test ./...
 ```
 
-路径必须指向包含 v2/go.mod 的目录。多模块需在各构建入口配置。内网发布后将右侧改为内网镜像路径和固定版本。不要直接引用原始 9cf6ef1 作为适配版。保留仓库根目录 LICENSE 及修改记录。新引入 github.com/go-redis/redis/v8 v8.11.5，v9 依赖保留以兼容旧调用。两个版本共用 Lua 脚本，只使用传入的连接池。多副本部署共享 Redis 6.2+、持久密钥、策略和同一用途的 KeyPrefix。组件不关闭外部客户端。
+提交 Go 自动生成的 `go.mod` 和 `go.sum` 变更。直接引用此版本无需 `replace`。保留仓库根目录 LICENSE 及修改记录。
+
+组件支持 github.com/go-redis/redis/v8 v8.11.5，v9 依赖保留以兼容旧调用。两个版本共用 Lua 脚本，只使用传入的连接池。多副本部署共享 Redis 6.2+、持久密钥、策略和同一用途的 KeyPrefix。组件不关闭外部客户端。
 
 ## 2. 启动时初始化
 
@@ -21,8 +26,8 @@ replace github.com/feerichnii/go-captcha/v2 => ../go-captcha/v2
 ```go
 import (
     redis "github.com/go-redis/redis/v8"
-    "github.com/feerichnii/go-captcha/v2/antibot"
-    "github.com/feerichnii/go-captcha/v2/slide"
+    "github.com/skryptxwt/go-captcha/v2/antibot"
+    "github.com/skryptxwt/go-captcha/v2/slide"
 )
 
 func NewSlider(client redis.UniversalClient, secret []byte, purpose string,

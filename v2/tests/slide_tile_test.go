@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/feerichnii/go-captcha/v2/base/option"
-	"github.com/feerichnii/go-captcha/v2/slide"
+	"github.com/skryptxwt/go-captcha/v2/base/option"
+	"github.com/skryptxwt/go-captcha/v2/slide"
 )
 
 func TestSlideTileCaptcha(t *testing.T) {

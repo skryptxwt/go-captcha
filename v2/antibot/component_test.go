@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/feerichnii/go-captcha/v2/slide"
 	redis8 "github.com/go-redis/redis/v8"
+	"github.com/skryptxwt/go-captcha/v2/slide"
 )
 
 func TestComponentConfig(t *testing.T) {

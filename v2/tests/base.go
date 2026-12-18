@@ -4,7 +4,7 @@ import (
 	"image"
 	"os"
 
-	"github.com/feerichnii/go-captcha/v2/base/codec"
+	"github.com/skryptxwt/go-captcha/v2/base/codec"
 )
 
 // Optional custom tile resources override the built-in graph.
