@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/feerichnii/go-captcha/v2/slide"
+	"github.com/skryptxwt/go-captcha/v2/slide"
 )
 
 func passPrecheck(t *testing.T, l *Layer, clk *fakeClock, client string) *PrecheckVerifyResult {

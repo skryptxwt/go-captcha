@@ -1,4 +1,4 @@
-module github.com/feerichnii/go-captcha
+module github.com/skryptxwt/go-captcha
 
 go 1.16
 

@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/feerichnii/go-captcha/v2/slide"
+	"github.com/skryptxwt/go-captcha/v2/slide"
 )
 
 func TestTechFailKeepsChallenge(t *testing.T) {

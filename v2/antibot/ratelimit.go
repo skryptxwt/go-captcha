@@ -5,7 +5,25 @@ import (
 	"errors"
 	"net/netip"
 	"strconv"
+	"time"
 )
+
+type rateLimitError struct{ remaining int64 }
+
+func (e *rateLimitError) Error() string { return ErrRateLimited.Error() }
+func (e *rateLimitError) Unwrap() error { return ErrRateLimited }
+
+// Query TTL only for rejected requests. Do not extend the rate window.
+func (l *Layer) rateLimitError(ctx context.Context, key string) error {
+	if s, ok := l.store.(interface {
+		RemainingTTL(context.Context, string) (time.Duration, error)
+	}); ok {
+		if ttl, err := s.RemainingTTL(ctx, key); err == nil && ttl >= time.Millisecond {
+			return &rateLimitError{remaining: ttl.Milliseconds()}
+		}
+	}
+	return ErrRateLimited
+}
 
 func (l *Layer) checkRateHash(ctx context.Context, bucket, idHash string, max int) error {
 	if max <= 0 || idHash == "" {
@@ -17,7 +35,7 @@ func (l *Layer) checkRateHash(ctx context.Context, bucket, idHash string, max in
 		return wrapStore(err)
 	}
 	if n > int64(max) {
-		return ErrRateLimited
+		return l.rateLimitError(ctx, key)
 	}
 	return nil
 }
@@ -38,7 +56,7 @@ func (l *Layer) peekRateHash(ctx context.Context, bucket, idHash string, max int
 	}
 	n, _ := strconv.ParseInt(string(raw), 10, 64)
 	if n >= int64(max) {
-		return ErrRateLimited
+		return l.rateLimitError(ctx, key)
 	}
 	return nil
 }

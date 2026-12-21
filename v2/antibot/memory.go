@@ -66,6 +66,17 @@ func (m *MemoryStore) setLocked(key string, value []byte, ttl time.Duration, now
 	m.data[key] = it
 }
 
+func (m *MemoryStore) RemainingTTL(_ context.Context, key string) (time.Duration, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := time.Now()
+	it, ok := m.getLocked(key, now)
+	if !ok || it.expiresAt.IsZero() {
+		return 0, ErrNotFound
+	}
+	return it.expiresAt.Sub(now), nil
+}
+
 func (m *MemoryStore) Get(_ context.Context, key string) ([]byte, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -258,6 +269,19 @@ func (m *MemoryStore) ReleaseGeoLock(_ context.Context, geoKey, claimToken strin
 	return nil
 }
 
+func (m *MemoryStore) FinalizeSuccessAtomic(_ context.Context, geoKey, claimToken, countKey, levelKey string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	geo, ok := m.getLocked(geoKey, time.Now())
+	if !ok || string(geo.value) != claimToken {
+		return ErrNotFound
+	}
+	delete(m.data, countKey)
+	delete(m.data, levelKey)
+	delete(m.data, geoKey)
+	return nil
+}
+
 // FinalizeFailureAtomic implements GeometryStore.
 func (m *MemoryStore) FinalizeFailureAtomic(_ context.Context, args FinalizeFailureArgs) (int64, error) {
 	m.mu.Lock()
@@ -267,6 +291,9 @@ func (m *MemoryStore) FinalizeFailureAtomic(_ context.Context, args FinalizeFail
 
 	geo, ok := m.getLocked(args.GeoKey, now)
 	if !ok || string(geo.value) != args.ClaimToken {
+		if len(args.FreezeTTLs) > 0 {
+			return 0, ErrNotFound
+		}
 		return 0, nil // STALE_CLAIM — no side effects
 	}
 
@@ -275,10 +302,29 @@ func (m *MemoryStore) FinalizeFailureAtomic(_ context.Context, args FinalizeFail
 		return 0, err
 	}
 	ttl := freezeTTLForBadCount(n)
-	until := args.NowMs + ttl.Milliseconds()
-	untilB := []byte(strconv.FormatInt(until, 10))
-	m.setLocked(args.FreezeKey, untilB, ttl, now)
-	m.setLocked(args.BindKey, untilB, ttl, now)
+	if len(args.FreezeTTLs) > 0 {
+		ttl = 0
+		// Do not extend the first failure's deadline on every attempt.
+		window := args.FreezeWindow
+		if _, ok := m.getLocked(args.CountKey, now); ok {
+			window = 0
+		}
+		count, _ := m.incrCounterLocked(args.CountKey, 1, window, now)
+		if count > int64(args.FreezeThreshold) {
+			delete(m.data, args.CountKey)
+			level, _ := m.incrCounterLocked(args.LevelKey, 1, args.FreezeLevelTTL, now)
+			if level > int64(len(args.FreezeTTLs)) {
+				level = int64(len(args.FreezeTTLs))
+			}
+			ttl = args.FreezeTTLs[level-1]
+		}
+	}
+	if ttl > 0 {
+		until := args.NowMs + ttl.Milliseconds()
+		untilB := []byte(strconv.FormatInt(until, 10))
+		m.setLocked(args.FreezeKey, untilB, ttl, now)
+		m.setLocked(args.BindKey, untilB, ttl, now)
+	}
 	_, _ = m.incrCounterLocked(args.RiskKey, 1, args.RiskTTL, now)
 
 	epoch := m.readEpochLocked(args.EpochKey, now) + 1

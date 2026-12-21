@@ -7,7 +7,7 @@ import (
 	"log"
 	"testing"
 
-	"github.com/feerichnii/go-captcha/v2/rotate"
+	"github.com/skryptxwt/go-captcha/v2/rotate"
 )
 
 var rotateCapt rotate.Captcha

@@ -11,8 +11,8 @@ import (
 	"image/color"
 
 	"github.com/golang/freetype/truetype"
-	"github.com/feerichnii/go-captcha/v2/base/helper"
-	"github.com/feerichnii/go-captcha/v2/base/random"
+	"github.com/skryptxwt/go-captcha/v2/base/helper"
+	"github.com/skryptxwt/go-captcha/v2/base/random"
 )
 
 // RandFont randomly selects a font

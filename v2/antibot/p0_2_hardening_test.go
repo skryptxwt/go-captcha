@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/feerichnii/go-captcha/v2/slide"
+	"github.com/skryptxwt/go-captcha/v2/slide"
 )
 
 func TestStretchPoWRiskMinZeroMeansOff(t *testing.T) {

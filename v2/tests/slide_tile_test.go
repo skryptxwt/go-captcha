@@ -1,81 +1,68 @@
 package tests
 
 import (
-	"encoding/json"
-	"fmt"
 	"image"
-	"log"
+	"path/filepath"
 	"testing"
 
-	"github.com/feerichnii/go-captcha/v2/base/option"
-	"github.com/feerichnii/go-captcha/v2/slide"
+	"github.com/skryptxwt/go-captcha/v2/base/option"
+	"github.com/skryptxwt/go-captcha/v2/slide"
 )
 
-var slideTileCapt slide.Captcha
-
-func init() {
-	if !fixturesAvailable() {
-		return
-	}
-	builder := slide.NewBuilder(
-	//slide.WithGenGraphNumber(2),
-	//slide.WithEnableGraphVerticalRandom(true),
-	)
-
-	bgImage, err := loadPng("../resources/backgrounds/bg_picnic.png")
+func TestSlideTileCaptcha(t *testing.T) {
+	bg, err := loadPng("../resources/backgrounds/bg_picnic.png")
 	if err != nil {
-		log.Fatalln(err)
+		t.Fatal(err)
 	}
-
-	bgImage1, err := loadPng("../resources/backgrounds/bg_riverside.png")
+	builder := slide.NewBuilder()
+	builder.SetResources(slide.WithBackgrounds([]image.Image{bg}))
+	if fixturesAvailable() {
+		builder.SetResources(slide.WithGraphImages(getSlideTileGraphArr(t)))
+	}
+	data, err := builder.Make().Generate()
 	if err != nil {
-		log.Fatalln(err)
+		t.Fatal(err)
 	}
-
-	graphs := getSlideTileGraphArr()
-
-	builder.SetResources(
-		slide.WithGraphImages(graphs),
-		slide.WithBackgrounds([]image.Image{
-			bgImage,
-			bgImage1,
-		}),
-		//slide.WithThumbBackgrounds([]image.Image{
-		//	img1,
-		//}),
-	)
-
-	slideTileCapt = builder.Make()
+	if data.GetData() == nil || data.GetPublicData() == nil {
+		t.Fatal("missing slide metadata")
+	}
+	dir := t.TempDir()
+	if err := data.GetMasterImage().SaveToFile(filepath.Join(dir, "master.jpg"), option.QualityNone); err != nil {
+		t.Fatal(err)
+	}
+	if err := data.GetTileImage().SaveToFile(filepath.Join(dir, "thumb.png")); err != nil {
+		t.Fatal(err)
+	}
 }
 
-func getSlideTileGraphArr() []*slide.GraphImage {
+func getSlideTileGraphArr(t *testing.T) []*slide.GraphImage {
 	tileImage1, err := loadPng("../.cache/tile-1.png")
 	if err != nil {
-		log.Fatalln(err)
+		t.Fatal(err)
 	}
 
 	tileShadowImage1, err := loadPng("../.cache/tile-shadow-1.png")
 	if err != nil {
-		log.Fatalln(err)
+		t.Fatal(err)
 	}
 	tileMaskImage1, err := loadPng("../.cache/tile-mask-1.png")
 	if err != nil {
-		log.Fatalln(err)
+		t.Fatal(err)
 	}
 
 	tileImage2, err := loadPng("../.cache/tile-2.png")
 	if err != nil {
-		log.Fatalln(err)
+		t.Fatal(err)
 	}
 
 	tileShadowImage2, err := loadPng("../.cache/tile-shadow-2.png")
 	if err != nil {
-		log.Fatalln(err)
+		t.Fatal(err)
 	}
 
 	tileMaskImage2, err := loadPng("../.cache/tile-mask-2.png")
 	if err != nil {
-		log.Fatalln(err)
+		t.Fatal(err)
 	}
 
 	return []*slide.GraphImage{
@@ -89,32 +76,5 @@ func getSlideTileGraphArr() []*slide.GraphImage {
 			ShadowImage:  tileShadowImage2,
 			MaskImage:    tileMaskImage2,
 		},
-	}
-}
-
-func TestSlideTileCaptcha(t *testing.T) {
-	requireFixtures(t)
-	captData, err := slideTileCapt.Generate()
-	if err != nil {
-		log.Fatalln(err)
-	}
-
-	blockData := captData.GetData()
-	if blockData == nil {
-		log.Fatalln(">>>>> generate err")
-	}
-
-	block, _ := json.Marshal(blockData)
-	fmt.Println(string(block))
-	fmt.Println(captData.GetMasterImage().ToBase64())
-	fmt.Println(captData.GetTileImage().ToBase64())
-
-	err = captData.GetMasterImage().SaveToFile("../.cache/master.jpg", option.QualityNone)
-	if err != nil {
-		fmt.Println(err)
-	}
-	err = captData.GetTileImage().SaveToFile("../.cache/thumb.png")
-	if err != nil {
-		fmt.Println(err)
 	}
 }
